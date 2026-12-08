@@ -1,0 +1,346 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model users {
+  id                              String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                           String                  @unique @db.VarChar(255)
+  password_hash                   String                  @db.VarChar(255)
+  full_name                       String                  @db.VarChar(255)
+  phone                           String                  @unique(map: "users_phone_unique") @db.VarChar(20)
+  role                            String
+  is_active                       Boolean                 @default(true)
+  created_at                      DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at                      DateTime                @default(now()) @db.Timestamptz(6)
+  phone_verified_at               DateTime?               @db.Timestamptz(6)
+  account_holder                  String?                 @db.VarChar(255)
+  bank_account                    String?                 @db.VarChar(50)
+  bank_name                       String?                 @db.VarChar(100)
+  addresses                       addresses[]
+  import_batches                  import_batches[]
+  order_status_history            order_status_history[]
+  orders                          orders[]
+  payment_confirmations           payment_confirmations[]
+  price_history                   price_history[]
+  returns_returns_admin_idTousers returns[]               @relation("returns_admin_idTousers")
+  returns_returns_user_idTousers  returns[]               @relation("returns_user_idTousers")
+
+  @@index([phone], map: "idx_users_phone")
+  @@index([role], map: "idx_users_role")
+}
+
+model addresses {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String     @db.Uuid
+  label          String?    @db.VarChar(100)
+  recipient_name String     @db.VarChar(255)
+  phone          String?    @db.VarChar(20)
+  address        String
+  city           String     @db.VarChar(100)
+  province       String?    @db.VarChar(100)
+  postal_code    String?    @db.VarChar(10)
+  is_default     Boolean    @default(false)
+  created_at     DateTime   @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime   @default(now()) @db.Timestamptz(6)
+  city_id        String?    @db.Uuid
+  district       String?    @db.VarChar(100)
+  district_id    String?    @db.Uuid
+  province_id    String?    @db.Uuid
+  cities         cities?    @relation(fields: [city_id], references: [id], onUpdate: NoAction)
+  districts      districts? @relation(fields: [district_id], references: [id], onUpdate: NoAction)
+  provinces      provinces? @relation(fields: [province_id], references: [id], onUpdate: NoAction)
+  users          users      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  orders         orders[]
+
+  @@index([user_id], map: "idx_addresses_user")
+  @@index([city_id], map: "idx_addresses_city")
+}
+
+model categories {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String     @db.VarChar(100)
+  description String?
+  created_at  DateTime   @default(now()) @db.Timestamptz(6)
+  products    products[]
+}
+
+model brands {
+  id         String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name       String     @db.VarChar(100)
+  created_at DateTime   @default(now()) @db.Timestamptz(6)
+  products   products[]
+  vehicles   vehicles[]
+}
+
+model vehicles {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  brand_id         String?            @db.Uuid
+  name             String             @db.VarChar(255)
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  product_vehicles product_vehicles[]
+  brands           brands?            @relation(fields: [brand_id], references: [id], onUpdate: NoAction)
+
+  @@index([brand_id], map: "idx_vehicles_brand")
+}
+
+/// Ekspedisi / kurir. price_per_kg tarif dasar; rates (JSON) = legacy sumber migrasi 3B.
+model couriers {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String          @db.VarChar(100)
+  type          String
+  contact_phone String?         @db.VarChar(20)
+  is_active     Boolean         @default(true)
+  sort_order    Int             @default(0)
+  created_at    DateTime        @default(now()) @db.Timestamptz(6)
+  price_per_kg  Int             @default(10000)
+  rates         Json?
+  courier_rates courier_rates[]
+  orders        orders[]
+}
+
+model products {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sku              String             @unique @db.VarChar(50)
+  name             String             @db.VarChar(255)
+  brand_id         String?            @db.Uuid
+  category_id      String?            @db.Uuid
+  price            Int
+  weight           Int
+  is_active        Boolean            @default(true)
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime           @default(now()) @db.Timestamptz(6)
+  deleted_at       DateTime?          @db.Timestamptz(6)
+  description      String?
+  image_url        String?            @db.VarChar(500)
+  order_items      order_items[]
+  price_history    price_history[]
+  product_vehicles product_vehicles[]
+  brands           brands?            @relation(fields: [brand_id], references: [id], onUpdate: NoAction)
+  categories       categories?        @relation(fields: [category_id], references: [id], onUpdate: NoAction)
+
+  @@index([is_active], map: "idx_products_active")
+  @@index([brand_id], map: "idx_products_brand")
+  @@index([category_id], map: "idx_products_category")
+  @@index([deleted_at], map: "idx_products_deleted")
+  @@index([sku], map: "idx_products_sku")
+}
+
+model product_vehicles {
+  product_id String   @db.Uuid
+  vehicle_id String   @db.Uuid
+  products   products @relation(fields: [product_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  vehicles   vehicles @relation(fields: [vehicle_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([product_id, vehicle_id])
+  @@index([vehicle_id], map: "idx_pv_vehicle")
+}
+
+model price_history {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  product_id String   @db.Uuid
+  old_price  Int
+  new_price  Int
+  changed_by String   @db.Uuid
+  changed_at DateTime @default(now()) @db.Timestamptz(6)
+  users      users    @relation(fields: [changed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  products   products @relation(fields: [product_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([changed_at], map: "idx_ph_changed_at")
+  @@index([product_id], map: "idx_ph_product")
+}
+
+model orders {
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_number          String                 @unique @db.VarChar(30)
+  user_id               String                 @db.Uuid
+  address_id            String?                @db.Uuid
+  courier_id            String?                @db.Uuid
+  status                String                 @default("pending")
+  subtotal              Int                    @default(0)
+  shipping_cost         Int                    @default(0)
+  total_amount          Int                    @default(0)
+  notes                 String?
+  paid_at               DateTime?              @db.Timestamptz(6)
+  shipped_at            DateTime?              @db.Timestamptz(6)
+  delivered_at          DateTime?              @db.Timestamptz(6)
+  created_at            DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime               @default(now()) @db.Timestamptz(6)
+  tracking_number       String?                @db.VarChar(100)
+  order_items           order_items[]
+  order_status_history  order_status_history[]
+  addresses             addresses?             @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  couriers              couriers?              @relation(fields: [courier_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users                 users                  @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payment_confirmations payment_confirmations?
+  returns               returns?
+
+  @@index([created_at], map: "idx_orders_created")
+  @@index([status], map: "idx_orders_status")
+  @@index([user_id], map: "idx_orders_user")
+}
+
+model order_items {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_id     String    @db.Uuid
+  product_id   String?   @db.Uuid
+  product_name String    @db.VarChar(255)
+  sku          String    @db.VarChar(50)
+  quantity     Int
+  unit_price   Int
+  subtotal     Int
+  orders       orders    @relation(fields: [order_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  products     products? @relation(fields: [product_id], references: [id], onUpdate: NoAction)
+
+  @@index([order_id], map: "idx_oi_order")
+  @@index([product_id], map: "idx_oi_product")
+}
+
+model order_status_history {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_id   String   @db.Uuid
+  old_status String?
+  new_status String
+  changed_by String?  @db.Uuid
+  notes      String?
+  changed_at DateTime @default(now()) @db.Timestamptz(6)
+  users      users?   @relation(fields: [changed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  orders     orders   @relation(fields: [order_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([changed_at], map: "idx_osh_changed_at")
+  @@index([order_id], map: "idx_osh_order")
+}
+
+model returns {
+  id                            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_id                      String   @unique @db.Uuid
+  user_id                       String   @db.Uuid
+  admin_id                      String   @db.Uuid
+  reason                        String
+  notes                         String?
+  status                        String   @default("requested")
+  shipping_cost                 Int      @default(0)
+  refund_amount                 Int      @default(0)
+  bank_name                     String?  @db.VarChar(100)
+  bank_account                  String?  @db.VarChar(50)
+  account_holder                String?  @db.VarChar(255)
+  created_at                    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at                    DateTime @default(now()) @db.Timestamptz(6)
+  users_returns_admin_idTousers users    @relation("returns_admin_idTousers", fields: [admin_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  orders                        orders   @relation(fields: [order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_returns_user_idTousers  users    @relation("returns_user_idTousers", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([status], map: "idx_returns_status")
+  @@index([user_id], map: "idx_returns_user")
+}
+
+model otp_codes {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  phone      String   @db.VarChar(20)
+  code       String   @db.VarChar(6)
+  purpose    String   @db.VarChar(20)
+  expires_at DateTime @db.Timestamptz(6)
+  attempts   Int      @default(0)
+  is_used    Boolean  @default(false)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([expires_at], map: "idx_otp_expires")
+  @@index([phone], map: "idx_otp_phone")
+}
+
+model import_batches {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id       String   @db.Uuid
+  filename      String   @db.VarChar(255)
+  total_rows    Int      @default(0)
+  success_count Int      @default(0)
+  failed_count  Int      @default(0)
+  details       Json     @default("[]")
+  imported_at   DateTime @default(now()) @db.Timestamptz(6)
+  users         users    @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([user_id], map: "idx_ib_user")
+}
+
+model cities {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  province_id   String          @db.Uuid
+  name          String          @db.VarChar(100)
+  created_at    DateTime        @default(now()) @db.Timestamptz(6)
+  addresses     addresses[]
+  provinces     provinces       @relation(fields: [province_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  courier_rates courier_rates[]
+  districts     districts[]
+
+  @@unique([province_id, name])
+  @@index([province_id], map: "idx_cities_province")
+}
+
+model courier_rates {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  city_id      String   @db.Uuid
+  courier_id   String   @db.Uuid
+  price_per_kg Int
+  eta_days     Int      @default(2)
+  is_active    Boolean  @default(true)
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  cities       cities   @relation(fields: [city_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  couriers     couriers @relation(fields: [courier_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([city_id, courier_id])
+  @@index([city_id], map: "idx_cr_city")
+  @@index([courier_id], map: "idx_cr_courier")
+}
+
+model districts {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  city_id    String      @db.Uuid
+  name       String      @db.VarChar(100)
+  created_at DateTime    @default(now()) @db.Timestamptz(6)
+  addresses  addresses[]
+  cities     cities      @relation(fields: [city_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([city_id, name])
+  @@index([city_id], map: "idx_districts_city")
+}
+
+model payment_confirmations {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_id     String   @unique @db.Uuid
+  user_id      String   @db.Uuid
+  note         String?  @db.VarChar(500)
+  confirmed_at DateTime @default(now()) @db.Timestamptz(6)
+  orders       orders   @relation(fields: [order_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users        users    @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([user_id], map: "idx_pc_user")
+}
+
+model payment_methods {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind           String   @db.VarChar(20)
+  provider       String   @db.VarChar(100)
+  account_number String?  @db.VarChar(50)
+  account_holder String?  @db.VarChar(255)
+  image_url      String?  @db.VarChar(500)
+  instructions   String?  @db.VarChar(500)
+  is_active      Boolean  @default(true)
+  sort_order     Int      @default(0)
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([is_active], map: "idx_pm_active")
+  @@index([sort_order], map: "idx_pm_sort")
+}
+
+model provinces {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name       String      @unique @db.VarChar(100)
+  created_at DateTime    @default(now()) @db.Timestamptz(6)
+  addresses  addresses[]
+  cities     cities[]
+}
