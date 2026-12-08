@@ -9,3 +9,9 @@ test-token.txt
 public/uploads/
 dist/
 src/generated/
+*.txt
+.agents/
+.claude/
+.cursor/
+.devin/
+.windsurf/
