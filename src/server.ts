@@ -50,3 +50,5 @@ app.listen(PORT, () => {
   console.log(`   Routes loaded: auth, admin, checkout, upload, admin-v2, regions, payment, orders, public`);
   console.log(`   Static files: /uploads → public/uploads`);
 });
+// Untuk Vercel serverless
+export default app;
