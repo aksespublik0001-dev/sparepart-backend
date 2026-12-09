@@ -13,13 +13,47 @@ const prisma: any = new PrismaClient({ adapter });
 
 const r = Router();
 
-const UPLOAD_DIR = path.join(process.cwd(), 'public', 'uploads', 'products');
-if (!fs.existsSync(UPLOAD_DIR)) {
-  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+/* ===================================================================
+   SERVERLESS-SAFE UPLOAD DIR
+   - Development: ./public/uploads/products (persisten di disk lokal)
+   - Production (Vercel): /tmp/uploads/products (writable, tapi TIDAK persisten)
+   =================================================================== */
+const IS_SERVERLESS = process.env.NODE_ENV === 'production';
+const UPLOAD_DIR = IS_SERVERLESS
+  ? path.join('/tmp', 'uploads', 'products')
+  : path.join(process.cwd(), 'public', 'uploads', 'products');
+
+/**
+ * Lazy mkdir — hanya dipanggil saat upload, bukan saat module load.
+ * Ini mencegah crash `ENOENT` di Vercel saat cold start.
+ */
+function ensureUploadDir(): void {
+  try {
+    if (!fs.existsSync(UPLOAD_DIR)) {
+      fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+    }
+  } catch (err) {
+    console.warn('[upload] Could not create upload dir:', (err as Error).message);
+  }
+}
+
+/**
+ * Best-effort file delete — di serverless, file lama mungkin sudah hilang
+ * saat cold start. Jangan sampai error ini crash request.
+ */
+function safeUnlink(filePath: string): void {
+  try {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  } catch (err) {
+    console.warn('[upload] Could not delete old file:', (err as Error).message);
+  }
 }
 
 const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+  destination: (_req, _file, cb) => {
+    ensureUploadDir(); // ✅ Buat folder LAZY, bukan saat module load
+    cb(null, UPLOAD_DIR);
+  },
   filename: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     cb(null, `${uuidv4()}${ext}`);
@@ -49,12 +83,18 @@ r.post('/admin/products/:id/image', authMiddleware, adminOnly, upload.single('im
     if (!req.file) return res.status(400).json({ error: 'Tidak ada file gambar' });
 
     const product = await prisma.products.findUnique({ where: { id: req.params.id } });
-    if (!product) return res.status(404).json({ error: 'Produk tidak ditemukan' });
+    if (!product) {
+      // Bersihkan file yang terlanjur di-upload
+      safeUnlink(path.join(UPLOAD_DIR, req.file.filename));
+      return res.status(404).json({ error: 'Produk tidak ditemukan' });
+    }
 
-    // Hapus gambar lama bila ada
+    // Hapus gambar lama (best-effort, tidak crash kalau gagal)
     if (product.image_url) {
-      const oldPath = path.join(process.cwd(), 'public', product.image_url);
-      if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+      const oldPath = IS_SERVERLESS
+        ? path.join('/tmp', 'public', product.image_url)
+        : path.join(process.cwd(), 'public', product.image_url);
+      safeUnlink(oldPath);
     }
 
     const image_url = `/uploads/products/${req.file.filename}`;
@@ -65,10 +105,7 @@ r.post('/admin/products/:id/image', authMiddleware, adminOnly, upload.single('im
 
     res.json({ message: 'Gambar produk diunggah', product: updated });
   } catch (e: any) {
-    if (req.file) {
-      const p = path.join(UPLOAD_DIR, req.file.filename);
-      if (fs.existsSync(p)) fs.unlinkSync(p);
-    }
+    if (req.file) safeUnlink(path.join(UPLOAD_DIR, req.file.filename));
     res.status(500).json({ error: e.message });
   }
 });
@@ -80,16 +117,22 @@ r.delete('/admin/products/:id/image', authMiddleware, adminOnly, async (req: any
   try {
     const product = await prisma.products.findUnique({ where: { id: req.params.id } });
     if (!product) return res.status(404).json({ error: 'Produk tidak ditemukan' });
+
     if (product.image_url) {
-      const p = path.join(process.cwd(), 'public', product.image_url);
-      if (fs.existsSync(p)) fs.unlinkSync(p);
+      const p = IS_SERVERLESS
+        ? path.join('/tmp', 'public', product.image_url)
+        : path.join(process.cwd(), 'public', product.image_url);
+      safeUnlink(p);
     }
+
     await prisma.products.update({
       where: { id: req.params.id },
       data: { image_url: null, updated_at: new Date() },
     });
     res.json({ message: 'Gambar produk dihapus' });
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 export default r;
