@@ -30,25 +30,28 @@ app.get('/', (req, res) => {
 });
 
 // ---------- Routes (urut: spesifik → umum) ----------
-app.use('/api/auth', authRoutes);     // register, verify-otp, login, me
-app.use('/api/admin', adminRoutes);   // master data + orders (khusus admin, lama)
-app.use('/api', checkoutRoutes);      // checkout + ganti kurir oleh customer (ongkir hitung ulang per kota)
-app.use('/api', uploadRoutes);        // upload/hapus gambar produk (admin only)
-app.use('/api', adminV2Routes);       // admin v2: users, couriers CRUD, override ongkir, returns, profile, cancel
-app.use('/api', regionRoutes);        // master wilayah (provinsi/kota/kecamatan) + tarif kurir per kota + coverage
-app.use('/api', paymentRoutes);       // metode pembayaran + konfirmasi customer + admin payment-methods CRUD
-app.use('/api/orders', ordersRoutes); // orders (khusus customer login)
-app.use('/api', publicRoutes);        // katalog publik (tanpa login)
+app.use('/api/auth', authRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api', checkoutRoutes);
+app.use('/api', uploadRoutes);
+app.use('/api', adminV2Routes);
+app.use('/api', regionRoutes);
+app.use('/api', paymentRoutes);
+app.use('/api/orders', ordersRoutes);
+app.use('/api', publicRoutes);
 
 // ---------- Fallback 404 ----------
 app.use((req, res) => {
   res.status(404).json({ error: 'Endpoint tidak ditemukan', path: req.path });
 });
 
-app.listen(PORT, () => {
-  console.log(`✅ Server running on http://localhost:${PORT}`);
-  console.log(`   Routes loaded: auth, admin, checkout, upload, admin-v2, regions, payment, orders, public`);
-  console.log(`   Static files: /uploads → public/uploads`);
-});
-// Untuk Vercel serverless
+// ---------- Listen hanya saat development (Vercel = serverless, tidak boleh listen) ----------
+if (process.env.NODE_ENV !== 'production') {
+  app.listen(PORT, () => {
+    console.log(`✅ Server running on http://localhost:${PORT}`);
+    console.log(`   Static files: /uploads → public/uploads`);
+  });
+}
+
+// ---------- Export app untuk Vercel serverless ----------
 export default app;
