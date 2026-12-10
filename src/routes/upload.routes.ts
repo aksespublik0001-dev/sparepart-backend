@@ -1,68 +1,29 @@
 import { Router } from 'express';
 import multer from 'multer';
-import path from 'path';
-import fs from 'fs';
-import { v4 as uuidv4 } from 'uuid';
+import { v2 as cloudinary } from 'cloudinary';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { PrismaClient } from '../generated/prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { getDatabaseUrl } from '../env';
+
+// ✅ Konfigurasi Cloudinary dari env var
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
 
 const adapter = new PrismaPg({ connectionString: getDatabaseUrl() });
 const prisma: any = new PrismaClient({ adapter });
 
 const r = Router();
 
-/* ===================================================================
-   SERVERLESS-SAFE UPLOAD DIR
-   - Development: ./public/uploads/products (persisten di disk lokal)
-   - Production (Vercel): /tmp/uploads/products (writable, tapi TIDAK persisten)
-   =================================================================== */
-const IS_SERVERLESS = process.env.NODE_ENV === 'production';
-const UPLOAD_DIR = IS_SERVERLESS
-  ? path.join('/tmp', 'uploads', 'products')
-  : path.join(process.cwd(), 'public', 'uploads', 'products');
-
-/**
- * Lazy mkdir — hanya dipanggil saat upload, bukan saat module load.
- * Ini mencegah crash `ENOENT` di Vercel saat cold start.
- */
-function ensureUploadDir(): void {
-  try {
-    if (!fs.existsSync(UPLOAD_DIR)) {
-      fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-    }
-  } catch (err) {
-    console.warn('[upload] Could not create upload dir:', (err as Error).message);
-  }
-}
-
-/**
- * Best-effort file delete — di serverless, file lama mungkin sudah hilang
- * saat cold start. Jangan sampai error ini crash request.
- */
-function safeUnlink(filePath: string): void {
-  try {
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-  } catch (err) {
-    console.warn('[upload] Could not delete old file:', (err as Error).message);
-  }
-}
-
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => {
-    ensureUploadDir(); // ✅ Buat folder LAZY, bukan saat module load
-    cb(null, UPLOAD_DIR);
-  },
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `${uuidv4()}${ext}`);
-  },
-});
+// Multer in-memory storage (file tidak disimpan ke disk, langsung ke Cloudinary)
+const storage = multer.memoryStorage();
 
 const upload = multer({
   storage,
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
   fileFilter: (_req, file, cb) => {
     const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
     if (allowed.includes(file.mimetype)) cb(null, true);
@@ -75,60 +36,104 @@ const adminOnly = (req: any, res: any, next: any) => {
   next();
 };
 
+/**
+ * Extract public_id dari URL Cloudinary
+ * Format: https://res.cloudinary.com/{cloud}/image/upload/v1234567890/folder/name.ext
+ * Return: folder/name (tanpa versi & ekstensi)
+ */
+function extractPublicIdFromUrl(url: string): string | null {
+  try {
+    const match = url.match(/\/upload\/(?:v\d+\/)?(.+)\.\w+$/);
+    return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+}
+
 /* ===================================================================
-   UPLOAD GAMBAR PRODUK
+   UPLOAD GAMBAR PRODUK → CLOUDINARY
    =================================================================== */
 r.post('/admin/products/:id/image', authMiddleware, adminOnly, upload.single('image'), async (req: any, res: any) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'Tidak ada file gambar' });
 
     const product = await prisma.products.findUnique({ where: { id: req.params.id } });
-    if (!product) {
-      // Bersihkan file yang terlanjur di-upload
-      safeUnlink(path.join(UPLOAD_DIR, req.file.filename));
-      return res.status(404).json({ error: 'Produk tidak ditemukan' });
-    }
+    if (!product) return res.status(404).json({ error: 'Produk tidak ditemukan' });
 
-    // Hapus gambar lama (best-effort, tidak crash kalau gagal)
+    // Hapus gambar lama di Cloudinary (jika ada)
     if (product.image_url) {
-      const oldPath = IS_SERVERLESS
-        ? path.join('/tmp', 'public', product.image_url)
-        : path.join(process.cwd(), 'public', product.image_url);
-      safeUnlink(oldPath);
+      const oldPublicId = extractPublicIdFromUrl(product.image_url);
+      if (oldPublicId) {
+        try {
+          await cloudinary.uploader.destroy(oldPublicId);
+        } catch (err) {
+          console.warn('[upload] Gagal hapus gambar lama:', (err as Error).message);
+        }
+      }
     }
 
-    const image_url = `/uploads/products/${req.file.filename}`;
+    // Upload ke Cloudinary via stream
+    const uploadResult = await new Promise<any>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          folder: 'sparepart-products',
+          resource_type: 'image',
+          transformation: [
+            { width: 800, crop: 'limit' }, // Resize max 800px
+            { quality: 'auto', fetch_format: 'auto' }, // Optimasi otomatis
+          ],
+        },
+        (error, result) => {
+          if (error) reject(error);
+          else resolve(result);
+        }
+      );
+      stream.end(req.file.buffer);
+    });
+
+    // Simpan URL Cloudinary ke database
+    const image_url = uploadResult.secure_url;
     const updated = await prisma.products.update({
       where: { id: req.params.id },
       data: { image_url, updated_at: new Date() },
     });
 
-    res.json({ message: 'Gambar produk diunggah', product: updated });
+    res.json({
+      message: 'Gambar produk diunggah ke Cloudinary',
+      product: updated,
+      image_url,
+    });
   } catch (e: any) {
-    if (req.file) safeUnlink(path.join(UPLOAD_DIR, req.file.filename));
+    console.error('[upload] Error:', e.message);
     res.status(500).json({ error: e.message });
   }
 });
 
 /* ===================================================================
-   HAPUS GAMBAR PRODUK
+   HAPUS GAMBAR PRODUK (dari Cloudinary + database)
    =================================================================== */
 r.delete('/admin/products/:id/image', authMiddleware, adminOnly, async (req: any, res: any) => {
   try {
     const product = await prisma.products.findUnique({ where: { id: req.params.id } });
     if (!product) return res.status(404).json({ error: 'Produk tidak ditemukan' });
 
+    // Hapus dari Cloudinary
     if (product.image_url) {
-      const p = IS_SERVERLESS
-        ? path.join('/tmp', 'public', product.image_url)
-        : path.join(process.cwd(), 'public', product.image_url);
-      safeUnlink(p);
+      const publicId = extractPublicIdFromUrl(product.image_url);
+      if (publicId) {
+        try {
+          await cloudinary.uploader.destroy(publicId);
+        } catch (err) {
+          console.warn('[upload] Gagal hapus dari Cloudinary:', (err as Error).message);
+        }
+      }
     }
 
     await prisma.products.update({
       where: { id: req.params.id },
       data: { image_url: null, updated_at: new Date() },
     });
+
     res.json({ message: 'Gambar produk dihapus' });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
