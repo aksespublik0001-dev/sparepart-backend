@@ -18,9 +18,9 @@ model users {
   created_at                      DateTime                @default(now()) @db.Timestamptz(6)
   updated_at                      DateTime                @default(now()) @db.Timestamptz(6)
   phone_verified_at               DateTime?               @db.Timestamptz(6)
-  account_holder                  String?                 @db.VarChar(255)
-  bank_account                    String?                 @db.VarChar(50)
   bank_name                       String?                 @db.VarChar(100)
+  bank_account                    String?                 @db.VarChar(50)
+  account_holder                  String?                 @db.VarChar(255)
   addresses                       addresses[]
   import_batches                  import_batches[]
   order_status_history            order_status_history[]
@@ -96,9 +96,9 @@ model couriers {
   contact_phone String?         @db.VarChar(20)
   is_active     Boolean         @default(true)
   sort_order    Int             @default(0)
-  created_at    DateTime        @default(now()) @db.Timestamptz(6)
   price_per_kg  Int             @default(10000)
   rates         Json?
+  created_at    DateTime        @default(now()) @db.Timestamptz(6)
   courier_rates courier_rates[]
   orders        orders[]
 }
