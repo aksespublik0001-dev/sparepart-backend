@@ -6,7 +6,7 @@ import { PrismaClient } from '../generated/prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { getDatabaseUrl } from '../env';
 
-const CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || 'r2lzogq7';
+const CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || 'r2izogq7';
 const API_KEY = process.env.CLOUDINARY_API_KEY || '826914698598894';
 const API_SECRET = process.env.CLOUDINARY_API_SECRET || 'ahiuCm1RgIA8qjs8BUwqFrUkPy4';
 

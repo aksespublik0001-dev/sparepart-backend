@@ -19,7 +19,7 @@ async function getCityRates(cityId: string | null): Promise<any[]> {
   if (!cityId) return [];
   const rates = await prisma.courier_rates.findMany({
     where: { city_id: cityId, is_active: true },
-    include: { courier: true },
+    include: { couriers: true },
   });
   return rates.filter((x: any) => x.courier?.is_active);
 }

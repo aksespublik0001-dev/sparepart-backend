@@ -42,7 +42,7 @@ router.post('/', async (req: any, res: any) => {
     // Ambil tarif kurir per kota
     const rates = await prisma.courier_rates.findMany({
       where: { city_id: cityId, is_active: true },
-      include: { courier: true },
+      include: { couriers: true },
     });
     const activeRates = rates.filter((x: any) => x.courier?.is_active);
     if (activeRates.length === 0) {
@@ -312,7 +312,7 @@ router.put('/:id/courier', async (req: any, res: any) => {
 
     const rates = await prisma.courier_rates.findMany({
       where: { city_id: cityId, is_active: true },
-      include: { courier: true },
+      include: { couriers: true },
     });
     const activeRates = rates.filter((x: any) => x.courier?.is_active);
     const chosen = activeRates.find((x: any) => x.courier_id === courier_id);

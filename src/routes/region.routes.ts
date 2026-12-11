@@ -51,7 +51,7 @@ r.get('/regions/coverage', async (req, res) => {
 
   const rates = await prisma.courier_rates.findMany({
     where: { city_id, is_active: true },
-    include: { courier: { select: { id: true, name: true, type: true, is_active: true } } },
+    include: { couriers: { select: { id: true, name: true, type: true, is_active: true } } },
   });
   const active = rates.filter((x) => x.courier?.is_active);
   res.json({ covered: active.length > 0, city_id, rates: active });
@@ -102,12 +102,15 @@ r.delete('/regions/districts/:id', authMiddleware, adminOnly, async (req: any, r
 
 // ---------- ADMIN: kurir per kota ----------
 r.get('/regions/city-rates/:cityId', authMiddleware, adminOnly, async (req: any, res: any) => {
-  const rates = await prisma.courier_rates.findMany({
-    where: { city_id: req.params.cityId },
-    include: { courier: true },
-    orderBy: { created_at: 'asc' },
-  });
-  res.json({ rates });
+  try {
+    const rates = await prisma.courier_rates.findMany({
+      where: { city_id: req.params.cityId },
+      include: { couriers: true },
+      orderBy: { created_at: 'asc' },
+    });
+    const mapped = rates.map((r: any) => ({ ...r, courier: r.couriers }));
+    res.json({ rates: mapped });
+  } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
 r.post('/regions/city-rates', authMiddleware, adminOnly, async (req: any, res: any) => {
