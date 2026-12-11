@@ -6,11 +6,19 @@ import { PrismaClient } from '../generated/prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { getDatabaseUrl } from '../env';
 
-// ✅ Konfigurasi Cloudinary dari env var
+const CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || 'r2lzogq7';
+const API_KEY = process.env.CLOUDINARY_API_KEY || '826914698598894';
+const API_SECRET = process.env.CLOUDINARY_API_SECRET || 'ahiuCm1RgIA8qjs8BUwqFrUkPy4';
+
 cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
+  cloud_name: CLOUD_NAME,
+  api_key: API_KEY,
+  api_secret: API_SECRET,
+});
+
+console.log('[cloudinary] Config:', {
+  cloud_name: CLOUD_NAME,
+  source: process.env.CLOUDINARY_CLOUD_NAME ? 'env' : 'hardcode',
 });
 
 const adapter = new PrismaPg({ connectionString: getDatabaseUrl() });
@@ -18,12 +26,11 @@ const prisma: any = new PrismaClient({ adapter });
 
 const r = Router();
 
-// Multer in-memory storage (file tidak disimpan ke disk, langsung ke Cloudinary)
 const storage = multer.memoryStorage();
 
 const upload = multer({
   storage,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+  limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
     if (allowed.includes(file.mimetype)) cb(null, true);
@@ -36,12 +43,8 @@ const adminOnly = (req: any, res: any, next: any) => {
   next();
 };
 
-/**
- * Extract public_id dari URL Cloudinary
- * Format: https://res.cloudinary.com/{cloud}/image/upload/v1234567890/folder/name.ext
- * Return: folder/name (tanpa versi & ekstensi)
- */
 function extractPublicIdFromUrl(url: string): string | null {
+  if (!url || !url.includes('res.cloudinary.com')) return null;
   try {
     const match = url.match(/\/upload\/(?:v\d+\/)?(.+)\.\w+$/);
     return match ? match[1] : null;
@@ -50,9 +53,6 @@ function extractPublicIdFromUrl(url: string): string | null {
   }
 }
 
-/* ===================================================================
-   UPLOAD GAMBAR PRODUK → CLOUDINARY
-   =================================================================== */
 r.post('/admin/products/:id/image', authMiddleware, adminOnly, upload.single('image'), async (req: any, res: any) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'Tidak ada file gambar' });
@@ -60,7 +60,6 @@ r.post('/admin/products/:id/image', authMiddleware, adminOnly, upload.single('im
     const product = await prisma.products.findUnique({ where: { id: req.params.id } });
     if (!product) return res.status(404).json({ error: 'Produk tidak ditemukan' });
 
-    // Hapus gambar lama di Cloudinary (jika ada)
     if (product.image_url) {
       const oldPublicId = extractPublicIdFromUrl(product.image_url);
       if (oldPublicId) {
@@ -72,15 +71,14 @@ r.post('/admin/products/:id/image', authMiddleware, adminOnly, upload.single('im
       }
     }
 
-    // Upload ke Cloudinary via stream
     const uploadResult = await new Promise<any>((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(
         {
           folder: 'sparepart-products',
           resource_type: 'image',
           transformation: [
-            { width: 800, crop: 'limit' }, // Resize max 800px
-            { quality: 'auto', fetch_format: 'auto' }, // Optimasi otomatis
+            { width: 800, crop: 'limit' },
+            { quality: 'auto', fetch_format: 'auto' },
           ],
         },
         (error, result) => {
@@ -91,7 +89,6 @@ r.post('/admin/products/:id/image', authMiddleware, adminOnly, upload.single('im
       stream.end(req.file.buffer);
     });
 
-    // Simpan URL Cloudinary ke database
     const image_url = uploadResult.secure_url;
     const updated = await prisma.products.update({
       where: { id: req.params.id },
@@ -109,15 +106,11 @@ r.post('/admin/products/:id/image', authMiddleware, adminOnly, upload.single('im
   }
 });
 
-/* ===================================================================
-   HAPUS GAMBAR PRODUK (dari Cloudinary + database)
-   =================================================================== */
 r.delete('/admin/products/:id/image', authMiddleware, adminOnly, async (req: any, res: any) => {
   try {
     const product = await prisma.products.findUnique({ where: { id: req.params.id } });
     if (!product) return res.status(404).json({ error: 'Produk tidak ditemukan' });
 
-    // Hapus dari Cloudinary
     if (product.image_url) {
       const publicId = extractPublicIdFromUrl(product.image_url);
       if (publicId) {
