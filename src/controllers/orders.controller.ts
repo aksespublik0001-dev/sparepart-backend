@@ -144,7 +144,7 @@ export const getMyOrderById = async (req: AuthRequest, res: Response) => {
     const { id } = req.params;
 
     const order = await prisma.orders.findFirst({
-      where: { id, user_id: userId },
+      where: { id:id as string, user_id: userId },
       include: {
         order_items: true,
         order_status_history: { orderBy: { changed_at: 'asc' } },

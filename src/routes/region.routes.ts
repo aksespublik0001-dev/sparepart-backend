@@ -53,7 +53,7 @@ r.get('/regions/coverage', async (req, res) => {
     where: { city_id, is_active: true },
     include: { couriers: { select: { id: true, name: true, type: true, is_active: true } } },
   });
-  const active = rates.filter((x) => x.courier?.is_active);
+  const active = rates.filter((x) => x.couriers?.is_active);
   res.json({ covered: active.length > 0, city_id, rates: active });
 });
 
