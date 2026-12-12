@@ -54,7 +54,8 @@ r.get('/regions/coverage', async (req, res) => {
     include: { couriers: { select: { id: true, name: true, type: true, is_active: true } } },
   });
   const active = rates.filter((x) => x.couriers?.is_active);
-  res.json({ covered: active.length > 0, city_id, rates: active });
+  const mapped = active.map((x) => ({ ...x, courier: x.couriers }));
+  res.json({ covered: mapped.length > 0, city_id, rates: mapped });
 });
 
 // ---------- ADMIN: master wilayah ----------
