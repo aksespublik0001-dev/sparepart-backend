@@ -21,7 +21,7 @@ async function getCityRates(cityId: string | null): Promise<any[]> {
     where: { city_id: cityId, is_active: true },
     include: { couriers: true },
   });
-  return rates.filter((x: any) => x.courier?.is_active);
+  return rates.filter((x: any) => x.couriers?.is_active);
 }
 
 async function computeOrderWeight(orderItems: any[]): Promise<number> {
@@ -149,7 +149,7 @@ r.put('/orders/:id/courier', authMiddleware, async (req: any, res: any) => {
       include: { order_items: true, couriers: true, addresses: true },
     });
 
-    res.json({ message: `Kurir diganti ke ${chosen.courier?.name}. Ongkir dihitung ulang.`, order: updated });
+    res.json({ message: `Kurir diganti ke ${chosen.couriers?.name}. Ongkir dihitung ulang.`, order: updated });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
