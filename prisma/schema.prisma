@@ -344,3 +344,19 @@ model provinces {
   addresses  addresses[]
   cities     cities[]
 }
+
+model store_settings {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  store_name      String    @db.VarChar(255)
+  address         String    @db.VarChar(500)
+  city            String    @db.VarChar(100)
+  province        String    @db.VarChar(100)
+  postal_code     String?   @db.VarChar(10)
+  phone           String?   @db.VarChar(20)
+  email           String?   @db.VarChar(255)
+  operating_hours String?   @db.VarChar(100)
+  logo_url        String?   @db.VarChar(500)
+  description     String?
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @db.Timestamptz(6) @updatedAt
+}
