@@ -53,6 +53,10 @@ function extractPublicIdFromUrl(url: string): string | null {
   }
 }
 
+/* ===================================================================
+   UPLOAD GAMBAR PRODUK
+   POST /api/admin/products/:id/image
+   =================================================================== */
 r.post('/admin/products/:id/image', authMiddleware, adminOnly, upload.single('image'), async (req: any, res: any) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'Tidak ada file gambar' });
@@ -106,6 +110,10 @@ r.post('/admin/products/:id/image', authMiddleware, adminOnly, upload.single('im
   }
 });
 
+/* ===================================================================
+   HAPUS GAMBAR PRODUK
+   DELETE /api/admin/products/:id/image
+   =================================================================== */
 r.delete('/admin/products/:id/image', authMiddleware, adminOnly, async (req: any, res: any) => {
   try {
     const product = await prisma.products.findUnique({ where: { id: req.params.id } });
@@ -128,6 +136,101 @@ r.delete('/admin/products/:id/image', authMiddleware, adminOnly, async (req: any
     });
 
     res.json({ message: 'Gambar produk dihapus' });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/* ===================================================================
+   UPLOAD LOGO TOKO
+   POST /api/admin/store-settings/logo
+   =================================================================== */
+r.post('/admin/store-settings/logo', authMiddleware, adminOnly, upload.single('image'), async (req: any, res: any) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'Tidak ada file gambar' });
+
+    // Upload ke Cloudinary folder 'sparepart-store-logo'
+    const uploadResult = await new Promise<any>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          folder: 'sparepart-store-logo',
+          resource_type: 'image',
+          transformation: [
+            { width: 400, crop: 'limit' },
+            { quality: 'auto', fetch_format: 'auto' },
+          ],
+        },
+        (error, result) => {
+          if (error) reject(error);
+          else resolve(result);
+        }
+      );
+      stream.end(req.file.buffer);
+    });
+
+    const image_url = uploadResult.secure_url;
+
+    // Update store_settings (singleton) — harus sudah ada baris (simpan form dulu)
+    const existing = await prisma.store_settings.findFirst();
+    if (!existing) {
+      return res.status(400).json({
+        error: 'Simpan pengaturan toko dulu (nama, alamat, kota, provinsi) sebelum upload logo',
+      });
+    }
+
+    // Hapus logo lama dari Cloudinary jika ada
+    if (existing.logo_url) {
+      const oldPublicId = extractPublicIdFromUrl(existing.logo_url);
+      if (oldPublicId) {
+        try {
+          await cloudinary.uploader.destroy(oldPublicId);
+        } catch (err) {
+          console.warn('[upload] Gagal hapus logo lama:', (err as Error).message);
+        }
+      }
+    }
+
+    await prisma.store_settings.update({
+      where: { id: existing.id },
+      data: { logo_url: image_url, updated_at: new Date() },
+    });
+
+    res.json({
+      message: 'Logo toko diunggah ke Cloudinary',
+      image_url,
+    });
+  } catch (e: any) {
+    console.error('[upload] Error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/* ===================================================================
+   HAPUS LOGO TOKO
+   DELETE /api/admin/store-settings/logo
+   =================================================================== */
+r.delete('/admin/store-settings/logo', authMiddleware, adminOnly, async (req: any, res: any) => {
+  try {
+    const existing = await prisma.store_settings.findFirst();
+    if (!existing) return res.status(404).json({ error: 'Pengaturan toko tidak ditemukan' });
+
+    if (existing.logo_url) {
+      const publicId = extractPublicIdFromUrl(existing.logo_url);
+      if (publicId) {
+        try {
+          await cloudinary.uploader.destroy(publicId);
+        } catch (err) {
+          console.warn('[upload] Gagal hapus logo dari Cloudinary:', (err as Error).message);
+        }
+      }
+    }
+
+    await prisma.store_settings.update({
+      where: { id: existing.id },
+      data: { logo_url: null, updated_at: new Date() },
+    });
+
+    res.json({ message: 'Logo toko dihapus' });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
