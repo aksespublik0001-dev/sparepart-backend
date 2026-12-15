@@ -314,7 +314,6 @@ r.put('/admin/orders/:id/courier', authMiddleware, adminOnly, async (req: any, r
 
 /* ===================================================================
    ORDER — KIRIM (admin input resi + status otomatis jadi DIKIRIM)
-   Resi WAJIB diisi. Hanya order berstatus DIBAYAR yang bisa dikirim.
    =================================================================== */
 r.put('/admin/orders/:id/ship', authMiddleware, adminOnly, async (req: any, res: any) => {
   try {
@@ -502,32 +501,74 @@ r.delete('/addresses/:id', authMiddleware, async (req: any, res: any) => {
 });
 
 /* ===================================================================
-   RETUR & REFUND
+   RETUR & REFUND (customer create + list)
    =================================================================== */
 r.post('/returns', authMiddleware, async (req: any, res: any) => {
   try {
-    const { order_id, reason, notes } = req.body;
+    const { order_id, reason, notes, evidence_url, evidence_urls, return_items } = req.body;
+
     if (!reason || !String(reason).trim()) return res.status(400).json({ error: 'Alasan retur wajib diisi' });
+
+    // Normalisasi bukti: terima array (multi-foto) atau string tunggal
+    let evArray: string[] = [];
+    if (Array.isArray(evidence_urls) && evidence_urls.length) {
+      evArray = evidence_urls.filter(Boolean).map(String);
+    } else if (evidence_url) {
+      evArray = [String(evidence_url)];
+    }
+    if (evArray.length === 0) return res.status(400).json({ error: 'Foto bukti barang rusak wajib diunggah' });
+
+    if (!Array.isArray(return_items) || return_items.length === 0) {
+      return res.status(400).json({ error: 'Pilih minimal 1 item yang akan diretur' });
+    }
 
     const buyer = await prisma.users.findUnique({ where: { id: req.user.id } });
     if (!buyer?.bank_name || !buyer?.bank_account || !buyer?.account_holder) {
       return res.status(400).json({ error: 'Lengkapi rekening refund di Profil Saya sebelum mengajukan retur.' });
     }
 
-    const order = await prisma.orders.findFirst({ where: { id: order_id, user_id: req.user.id } });
+    const order = await prisma.orders.findFirst({
+      where: { id: order_id, user_id: req.user.id },
+      include: { order_items: true },
+    });
     if (!order) return res.status(404).json({ error: 'Order tidak ditemukan' });
     if (order.status !== 'delivered') return res.status(400).json({ error: 'Retur hanya bisa diajukan untuk order yang sudah selesai (delivered)' });
     const existing = await prisma.returns.findUnique({ where: { order_id: order.id } });
     if (existing) return res.status(409).json({ error: 'Order ini sudah memiliki pengajuan retur' });
 
+    // Validasi item milik order + hitung refund dari data server (anti manipulasi client)
+    const orderItemMap = new Map((order.order_items as any[]).map((oi) => [oi.id, oi]));
+    const validated: any[] = [];
+    let refundAmount = 0;
+    for (const ri of return_items) {
+      const orig = orderItemMap.get(ri.id);
+      if (!orig) return res.status(400).json({ error: 'Ada item yang tidak valid untuk order ini' });
+      const qty = Math.max(1, Math.min(Number(ri.quantity ?? orig.quantity), Number(orig.quantity)));
+      const subtotal = qty * Number(orig.unit_price);
+      refundAmount += subtotal;
+      validated.push({
+        id: orig.id,
+        product_id: orig.product_id,
+        product_name: orig.product_name,
+        sku: orig.sku,
+        quantity: qty,
+        unit_price: Number(orig.unit_price),
+        subtotal,
+      });
+    }
+
     const created = await prisma.returns.create({
       data: {
         order_id: order.id,
         user_id: req.user.id,
-        admin_id: req.user.id,
+        admin_id: null,
         reason: String(reason).trim(),
         notes: notes ? String(notes).trim() : null,
+        evidence_url: evArray[0],
+        evidence_urls: evArray,
+        return_items: validated,
         status: 'requested',
+        refund_amount: refundAmount,
         bank_name: buyer.bank_name,
         bank_account: buyer.bank_account,
         account_holder: buyer.account_holder,

@@ -219,18 +219,21 @@ model returns {
   id                            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   order_id                      String   @unique @db.Uuid
   user_id                       String   @db.Uuid
-  admin_id                      String   @db.Uuid
+  admin_id                      String?  @db.Uuid
   reason                        String
   notes                         String?
   status                        String   @default("requested")
   shipping_cost                 Int      @default(0)
   refund_amount                 Int      @default(0)
+  evidence_url                  String?  @db.VarChar(500)
+  evidence_urls                 Json?
+  return_items                  Json?
   bank_name                     String?  @db.VarChar(100)
   bank_account                  String?  @db.VarChar(50)
   account_holder                String?  @db.VarChar(255)
   created_at                    DateTime @default(now()) @db.Timestamptz(6)
   updated_at                    DateTime @default(now()) @db.Timestamptz(6)
-  users_returns_admin_idTousers users    @relation("returns_admin_idTousers", fields: [admin_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_returns_admin_idTousers users?   @relation("returns_admin_idTousers", fields: [admin_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   orders                        orders   @relation(fields: [order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   users_returns_user_idTousers  users    @relation("returns_user_idTousers", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 

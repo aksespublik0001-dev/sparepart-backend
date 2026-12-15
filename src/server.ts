@@ -14,6 +14,7 @@ import paymentRoutes from './routes/payment.routes';
 import checkoutRoutes from './routes/checkout.routes';
 import uploadRoutes from './routes/upload.routes';
 import storeSettingsRoutes from './routes/store-settings.routes';
+import returnsRoutes from './routes/returns.routes';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -40,6 +41,7 @@ app.use('/api', regionRoutes);
 app.use('/api', paymentRoutes);
 app.use('/api/orders', ordersRoutes);
 app.use('/api', publicRoutes);
+app.use('/api/returns', returnsRoutes);
 app.use('/api', storeSettingsRoutes);
 
 // ---------- Fallback 404 ----------
