@@ -18,9 +18,12 @@ export const getPublicProducts = async (req: Request, res: Response) => {
     if (brand_id) where.brand_id = brand_id;
     if (vehicle_id) where.product_vehicles = { some: { vehicle_id } };
     if (q) {
+      const search = q as string;
       where.OR = [
-        { name: { contains: q as string, mode: 'insensitive' } },
-        { sku: { contains: q as string, mode: 'insensitive' } },
+        { name: { contains: search, mode: 'insensitive' } },
+        { sku: { contains: search, mode: 'insensitive' } },
+        { categories: { name: { contains: search, mode: 'insensitive' } } },
+        { brands: { name: { contains: search, mode: 'insensitive' } } },
       ];
     }
 
@@ -57,7 +60,6 @@ export const getPublicProductById = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
 
-    // findFirst (bukan findUnique) karena ada filter tambahan selain id
     const product = await prisma.products.findFirst({
       where: { id, ...activeWhere },
       include: {

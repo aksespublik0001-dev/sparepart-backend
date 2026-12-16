@@ -6,7 +6,7 @@ import { generateOtp, verifyOtp } from '../services/otp.service';
 import { AuthRequest } from '../middleware/auth.middleware';
 
 // ============================================
-// STEP 1: Register - buat user + alamat (dengan relasi wilayah) + kirim OTP
+// STEP 1: Register
 // ============================================
 export const register = async (req: Request, res: Response) => {
   try {
@@ -128,7 +128,7 @@ export const verifyOtpCode = async (req: Request, res: Response) => {
 };
 
 // ============================================
-// STEP 3: Login (Nomor HP ATAU Email + password)
+// STEP 3: Login
 // ============================================
 export const login = async (req: Request, res: Response) => {
   try {
@@ -185,7 +185,7 @@ export const login = async (req: Request, res: Response) => {
 };
 
 // ============================================
-// STEP 4: Get Profile (dari token JWT)
+// STEP 4: Get Profile
 // ============================================
 export const getProfile = async (req: AuthRequest, res: Response) => {
   try {
@@ -213,6 +213,69 @@ export const getProfile = async (req: AuthRequest, res: Response) => {
     });
   } catch (error) {
     console.error('Get profile error:', error);
+    return res.status(500).json({ error: 'Terjadi kesalahan server' });
+  }
+};
+
+// ============================================
+// STEP 5: Forgot Password - kirim OTP reset
+// ============================================
+export const forgotPassword = async (req: Request, res: Response) => {
+  try {
+    const { phone } = req.body;
+    if (!phone?.trim()) return res.status(400).json({ error: 'Nomor HP wajib diisi' });
+
+    const cleanPhone = phone.trim().replace(/\D/g, '');
+    if (cleanPhone.length < 9 || cleanPhone.length > 15) {
+      return res.status(400).json({ error: 'Nomor HP tidak valid (9-15 digit)' });
+    }
+
+    const user = await prisma.users.findUnique({ where: { phone: cleanPhone } });
+    if (!user) return res.status(404).json({ error: 'Nomor HP tidak terdaftar' });
+    if (!user.is_active) return res.status(403).json({ error: 'Akun dinonaktifkan. Hubungi admin.' });
+
+    await generateOtp(cleanPhone, 'reset_password');
+
+    return res.json({
+      message: 'Kode OTP telah dikirim ke nomor HP Anda.',
+      phone: cleanPhone,
+    });
+  } catch (error) {
+    console.error('Forgot password error:', error);
+    return res.status(500).json({ error: 'Terjadi kesalahan server' });
+  }
+};
+
+// ============================================
+// STEP 6: Reset Password - verifikasi OTP + set password baru
+// ============================================
+export const resetPassword = async (req: Request, res: Response) => {
+  try {
+    const { phone, code, new_password } = req.body;
+
+    if (!phone?.trim()) return res.status(400).json({ error: 'Nomor HP wajib diisi' });
+    if (!code?.trim()) return res.status(400).json({ error: 'Kode OTP wajib diisi' });
+    if (!new_password) return res.status(400).json({ error: 'Password baru wajib diisi' });
+    if (new_password.length < 6) return res.status(400).json({ error: 'Password minimal 6 karakter' });
+
+    const cleanPhone = phone.trim().replace(/\D/g, '');
+    const cleanCode = code.trim();
+
+    const result = await verifyOtp(cleanPhone, cleanCode, 'reset_password');
+    if (!result.success) return res.status(400).json({ error: result.message });
+
+    const user = await prisma.users.findUnique({ where: { phone: cleanPhone } });
+    if (!user) return res.status(404).json({ error: 'User tidak ditemukan' });
+
+    const password_hash = await bcrypt.hash(new_password, 10);
+    await prisma.users.update({
+      where: { id: user.id },
+      data: { password_hash },
+    });
+
+    return res.json({ message: 'Password berhasil direset. Silakan login dengan password baru.' });
+  } catch (error) {
+    console.error('Reset password error:', error);
     return res.status(500).json({ error: 'Terjadi kesalahan server' });
   }
 };

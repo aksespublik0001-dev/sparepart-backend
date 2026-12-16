@@ -626,4 +626,126 @@ r.post('/checkout', authMiddleware, async (req: any, res: any) => {
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
+
+/* ===================================================================
+   MANAJEMEN ADMIN (CRUD staff)
+   =================================================================== */
+
+// GET /api/admin/staff — list semua admin
+r.get('/admin/staff', authMiddleware, adminOnly, async (_req: any, res: any) => {
+  try {
+    const admins = await prisma.users.findMany({
+      where: { role: 'admin' },
+      orderBy: { created_at: 'desc' },
+      select: {
+        id: true, full_name: true, email: true, phone: true,
+        role: true, is_active: true, created_at: true, updated_at: true,
+      },
+    });
+    res.json({ admins });
+  } catch (e: any) {
+    console.error('[admin.staff]', e);
+    res.status(500).json({ error: e.message || 'Gagal mengambil daftar admin' });
+  }
+});
+
+// POST /api/admin/staff — buat admin baru
+r.post('/admin/staff', authMiddleware, adminOnly, async (req: any, res: any) => {
+  try {
+    const { full_name, email, phone, password } = req.body;
+    if (!full_name?.trim() || !email?.trim() || !phone?.trim() || !password) {
+      return res.status(400).json({ error: 'Nama, email, HP, dan password wajib diisi' });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ error: 'Password minimal 6 karakter' });
+    }
+    const emailNorm = String(email).trim().toLowerCase();
+    const phoneNorm = String(phone).trim();
+    const existing = await prisma.users.findFirst({ where: { email: emailNorm } });
+    if (existing) return res.status(409).json({ error: 'Email sudah dipakai' });
+    const existingPhone = await prisma.users.findFirst({ where: { phone: phoneNorm } });
+    if (existingPhone) return res.status(409).json({ error: 'Nomor HP sudah dipakai' });
+    const hash = await bcrypt.hash(String(password), 10);
+    const admin = await prisma.users.create({
+      data: {
+        full_name: full_name.trim(),
+        email: emailNorm,
+        phone: phoneNorm,
+        password_hash: hash,
+        role: 'admin',
+        is_active: true,
+      },
+      select: { id: true, full_name: true, email: true, phone: true, role: true, is_active: true, created_at: true },
+    });
+    res.status(201).json({ message: 'Admin baru dibuat', admin });
+  } catch (e: any) {
+    console.error('[admin.createStaff]', e);
+    res.status(500).json({ error: e.message || 'Gagal membuat admin' });
+  }
+});
+
+// PUT /api/admin/staff/:id/toggle-active — aktifkan/nonaktifkan admin
+r.put('/admin/staff/:id/toggle-active', authMiddleware, adminOnly, async (req: any, res: any) => {
+  try {
+    if (req.params.id === req.user.id) {
+      return res.status(400).json({ error: 'Tidak dapat menonaktifkan akun sendiri' });
+    }
+    const user = await prisma.users.findUnique({ where: { id: req.params.id } });
+    if (!user) return res.status(404).json({ error: 'User tidak ditemukan' });
+    if (user.role !== 'admin') return res.status(400).json({ error: 'Hanya bisa mengubah status admin' });
+    const updated = await prisma.users.update({
+      where: { id: req.params.id },
+      data: { is_active: !user.is_active },
+      select: { id: true, full_name: true, is_active: true },
+    });
+    res.json({ message: updated.is_active ? 'Admin diaktifkan' : 'Admin dinonaktifkan', admin: updated });
+  } catch (e: any) {
+    console.error('[admin.toggleStaff]', e);
+    res.status(500).json({ error: e.message || 'Gagal mengubah status' });
+  }
+});
+
+// PUT /api/admin/staff/:id/password — ganti password admin target
+// Admin yang login harus verifikasi password LAMA DIRI SENDIRI
+r.put('/admin/staff/:id/password', authMiddleware, adminOnly, async (req: any, res: any) => {
+  try {
+    const { current_password, new_password } = req.body;
+    if (!current_password || !new_password) {
+      return res.status(400).json({ error: 'Password lama (anda) dan password baru wajib diisi' });
+    }
+    if (String(new_password).length < 6) {
+      return res.status(400).json({ error: 'Password baru minimal 6 karakter' });
+    }
+    const target = await prisma.users.findUnique({ where: { id: req.params.id } });
+    if (!target) return res.status(404).json({ error: 'Admin target tidak ditemukan' });
+    if (target.role !== 'admin') return res.status(400).json({ error: 'Hanya bisa mengubah password admin' });
+    // Verifikasi password admin yang LOGIN (bukan target)
+    const me = await prisma.users.findUnique({ where: { id: req.user.id } });
+    if (!me) return res.status(404).json({ error: 'Akun anda tidak ditemukan' });
+    const ok = await bcrypt.compare(String(current_password), me.password_hash);
+    if (!ok) return res.status(400).json({ error: 'Password lama anda salah' });
+    const hash = await bcrypt.hash(String(new_password), 10);
+    await prisma.users.update({ where: { id: target.id }, data: { password_hash: hash } });
+    res.json({ message: `Password ${target.full_name} berhasil diganti` });
+  } catch (e: any) {
+    console.error('[admin.changeStaffPassword]', e);
+    res.status(500).json({ error: e.message || 'Gagal mengganti password' });
+  }
+});
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 export default r;
