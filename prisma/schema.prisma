@@ -29,6 +29,9 @@ model users {
   price_history                   price_history[]
   returns_returns_admin_idTousers returns[]               @relation("returns_admin_idTousers")
   returns_returns_user_idTousers  returns[]               @relation("returns_user_idTousers")
+  conversations_as_user           conversations[]         @relation("conversations_user_idTousers")
+  conversations_as_admin          conversations[]         @relation("conversations_admin_idTousers")
+  messages_as_sender              messages[]              @relation("messages_sender_idTousers")
 
   @@index([phone], map: "idx_users_phone")
   @@index([role], map: "idx_users_role")
@@ -334,7 +337,7 @@ model payment_methods {
   is_active      Boolean  @default(true)
   sort_order     Int      @default(0)
   created_at     DateTime @default(now()) @db.Timestamptz(6)
-  updated_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @default(now()) @db.Timestamptz(6) @updatedAt
 
   @@index([is_active], map: "idx_pm_active")
   @@index([sort_order], map: "idx_pm_sort")
@@ -362,4 +365,42 @@ model store_settings {
   description     String?
   created_at      DateTime  @default(now()) @db.Timestamptz(6)
   updated_at      DateTime  @default(now()) @db.Timestamptz(6) @updatedAt
+}
+
+// ============================================
+// CHAT: percakapan customer <-> admin
+// ============================================
+model conversations {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id     String    @db.Uuid
+  admin_id    String?   @db.Uuid
+  status      String    @default("open") @db.VarChar(20)
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime  @default(now()) @db.Timestamptz(6)
+
+  users_conversations_user_idTousers  users  @relation("conversations_user_idTousers", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_conversations_admin_idTousers users? @relation("conversations_admin_idTousers", fields: [admin_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  messages                            messages[]
+
+  @@index([user_id], map: "idx_conversations_user")
+  @@index([admin_id], map: "idx_conversations_admin")
+  @@index([status], map: "idx_conversations_status")
+}
+
+model messages {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversation_id String    @db.Uuid
+  sender_id       String    @db.Uuid
+  sender_role     String    @db.VarChar(20)
+  content         String?
+  image_url       String?   @db.VarChar(500)
+  is_read         Boolean   @default(false)
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+
+  conversations                 conversations @relation(fields: [conversation_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_messages_sender_idTousers users       @relation("messages_sender_idTousers", fields: [sender_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([conversation_id], map: "idx_messages_conversation")
+  @@index([sender_id], map: "idx_messages_sender")
+  @@index([is_read], map: "idx_messages_read")
 }
