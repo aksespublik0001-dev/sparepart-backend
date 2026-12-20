@@ -3,7 +3,7 @@ import multer from 'multer';
 import { v2 as cloudinary } from 'cloudinary';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { PrismaClient } from '../generated/prisma/client';
-import { PrismaPg } from '@prisma/adapter-pg';
+
 import { getDatabaseUrl } from '../env';
 
 const CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || 'r2izogq7';
@@ -12,8 +12,8 @@ const API_SECRET = process.env.CLOUDINARY_API_SECRET || 'ahiuCm1RgIA8qjs8BUwqFrU
 
 cloudinary.config({ cloud_name: CLOUD_NAME, api_key: API_KEY, api_secret: API_SECRET });
 
-const adapter = new PrismaPg({ connectionString: getDatabaseUrl() });
-const prisma: any = new PrismaClient({ adapter });
+
+const prisma: any = new PrismaClient();
 
 const router = Router();
 router.use(authMiddleware);

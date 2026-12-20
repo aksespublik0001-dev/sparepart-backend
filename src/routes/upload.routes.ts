@@ -3,7 +3,7 @@ import multer from 'multer';
 import { v2 as cloudinary } from 'cloudinary';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { PrismaClient } from '../generated/prisma/client';
-import { PrismaPg } from '@prisma/adapter-pg';
+
 import { getDatabaseUrl } from '../env';
 
 const CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || 'r2izogq7';
@@ -21,8 +21,8 @@ console.log('[cloudinary] Config:', {
   source: process.env.CLOUDINARY_CLOUD_NAME ? 'env' : 'hardcode',
 });
 
-const adapter = new PrismaPg({ connectionString: getDatabaseUrl() });
-const prisma: any = new PrismaClient({ adapter });
+
+const prisma: any = new PrismaClient();
 
 const r = Router();
 

@@ -1,10 +1,10 @@
 import cron from 'node-cron';
 import { PrismaClient } from '../generated/prisma/client';
-import { PrismaPg } from '@prisma/adapter-pg';
+
 import { getDatabaseUrl } from '../env';
 
-const adapter = new PrismaPg({ connectionString: getDatabaseUrl() });
-const prisma = new PrismaClient({ adapter });
+
+const prisma = new PrismaClient();
 
 const EXPIRE_HOURS = 72;
 const EXPIRE_MS = EXPIRE_HOURS * 60 * 60 * 1000;

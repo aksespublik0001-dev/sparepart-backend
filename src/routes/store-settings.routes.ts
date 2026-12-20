@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { PrismaClient } from '../generated/prisma/client';
-import { PrismaPg } from '@prisma/adapter-pg';
+
 import { getDatabaseUrl } from '../env';
 
-const adapter = new PrismaPg({ connectionString: getDatabaseUrl() });
-const prisma: any = new PrismaClient({ adapter });
+
+const prisma: any = new PrismaClient();
 
 const r = Router();
 
