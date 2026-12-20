@@ -37,9 +37,9 @@
     "@types/node": "^26.6.11",
     "@types/node-cron": "^3.0.11",
     "@types/uuid": "^10.0.0",
-    "@vercel/node": "^42.0.0",
+    "@vercel/node": "^2.15.10",
     "prisma": "^6.12.0",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^5.9.3"
   }
 }
